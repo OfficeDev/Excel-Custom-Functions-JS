@@ -1,6 +1,7 @@
 import functionsJsonData from "./test-data.json";
 import { pingTestServer, sendTestResults } from "office-addin-test-helpers";
 import { addErrorResult, closeWorkbook, formatError, sleep } from "./test-helpers";
+import { readCalculatedValue } from "./calculation";
 
 /* global Office, document, Excel, run, navigator */
 const customFunctionsData = (<any>functionsJsonData).functions;
@@ -41,7 +42,7 @@ async function runCfTests(): Promise<void> {
 
         await sleep(5000);
 
-        await readCFData(key, customFunctionsData[key].streaming !== undefined ? 2 : 1);
+        await readCFData(key, customFunctionsData[key].streaming !== undefined ? 2 : 1, formula);
       }
     });
   } catch (err) {
@@ -51,16 +52,28 @@ async function runCfTests(): Promise<void> {
   }
 }
 
-export async function readCFData(cfName: string, readCount: number): Promise<void> {
+export async function readCFData(
+  cfName: string,
+  readCount: number,
+  formula: string
+): Promise<void> {
   await Excel.run(async (context) => {
+    const deadline = Date.now() + 30000;
     for (let i = 0; i < readCount; i++) {
+      if (i > 0) {
+        await sleep(5000);
+      }
       const range = context.workbook.getSelectedRange();
-      range.load("values");
-      await context.sync();
-
-      await sleep(5000);
-
-      addTestResult(cfName, range.values[0][0]);
+      const value = await readCalculatedValue(
+        async () => {
+          range.load("values");
+          await context.sync();
+          return range.values?.[0]?.[0];
+        },
+        formula,
+        Math.max(0, deadline - Date.now())
+      );
+      addTestResult(cfName, value);
     }
   });
 }
